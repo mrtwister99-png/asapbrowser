@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.annotation.SuppressLint
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withTranslation
 import androidx.core.graphics.withClip
@@ -33,14 +32,13 @@ class IntroView(context: Context) : View(context) {
     private val ghostCyan = Paint(Paint.FILTER_BITMAP_FLAG).apply {
         colorFilter = PorterDuffColorFilter(Color.rgb(60, 200, 255), PorterDuff.Mode.MULTIPLY)
     }
-    private val full: Bitmap = load("asap_logo_full") ?: createBitmap(1, 1)
-    private val sede: Bitmap = load("sede_logo") ?: full
+    private val full: Bitmap = load(R.drawable.asap_logo_full) ?: createBitmap(1, 1)
+    private val sede: Bitmap = load(R.drawable.sede_logo) ?: full
     private val pad = 32f * resources.displayMetrics.density   // okraj kolem loga (stejny jako driv na splashi)
 
-    @SuppressLint("DiscouragedApi")   // logo se hleda podle jmena (asap_logo_full / sede_logo)
-    private fun load(name: String): Bitmap? = try {
-        val id = resources.getIdentifier(name, "drawable", context.packageName)
-        if (id == 0) null else BitmapFactory.decodeResource(resources, id)
+    // primo pres R.drawable: hledani podle jmena v release buildu nefunguje (R8 nazvy zdroju zkracuje)
+    private fun load(id: Int): Bitmap? = try {
+        BitmapFactory.decodeResource(resources, id)
     } catch (_: Exception) {
         null
     }

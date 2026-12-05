@@ -1,6 +1,5 @@
 package com.example.actimelteambrowser.core.gestures
 
-import android.annotation.SuppressLint
 import com.example.actimelteambrowser.quiet
 import android.content.Context
 import android.media.AudioAttributes
@@ -40,16 +39,15 @@ fun gestureTick(context: Context) {
  * Zvuk úspěšného gesta: soubor res/raw/orb.mp3.
  * Když soubor v projektu chybí, použije se systémové kliknutí (appka se i tak sestaví).
  */
-private fun playGestureSound(context: Context) = playRawSound(context, "orb")
+private fun playGestureSound(context: Context) = playRawSound(context, com.example.actimelteambrowser.R.raw.orb)
 
 /**
  * Prehraje zvuk z res/raw/<name>.mp3 (kratky, jednorazovy). Kdyz soubor chybi, pouzije se systemove kliknuti.
  */
-@SuppressLint("DiscouragedApi")   // nazev zvuku je dynamicky (res/raw/<name>)
-fun playRawSound(context: Context, name: String) {
+// zdroj primo pres R.raw (hledani podle jmena v release buildu nefunguje: R8 nazvy zdroju zkracuje)
+fun playRawSound(context: Context, resId: Int) {
     AppSettings.init(context)
     quiet {
-        val resId = context.resources.getIdentifier(name, "raw", context.packageName)
         if (resId == 0) {
             (context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.playSoundEffect(AudioManager.FX_KEY_CLICK)
             return

@@ -276,9 +276,8 @@ internal fun rememberMusic(volume: Float = 1f, enabled: Boolean = true): MusicSt
     DisposableEffect(Unit) {
         var mp: MediaPlayer? = null
         if (enabled) try {
-            @Suppress("DiscouragedApi")
-            val resId = ctx.resources.getIdentifier("bez_zastaveni_full", "raw", ctx.packageName)
-            if (resId != 0) {
+            val resId = com.example.actimelteambrowser.R.raw.bez_zastaveni_full   // primo pres R (podle jmena v release buildu nenajde)
+            run {
                 val attrs = AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)

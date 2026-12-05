@@ -77,8 +77,7 @@ internal fun MainActivity.startIntro() {
 internal fun MainActivity.startIntroMusic(): MediaPlayer? {
     if (!AppSettings.soundsOn.get()) return null
     return try {
-        val resId = @Suppress("DiscouragedApi") resources.getIdentifier("bez_zastaveni", "raw", packageName)
-        if (resId == 0) return null
+        val resId = R.raw.bez_zastaveni   // primo pres R (podle jmena v release buildu nenajde)
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)

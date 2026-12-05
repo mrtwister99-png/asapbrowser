@@ -29,10 +29,8 @@ object VaultCrypto {
     private val rnd = SecureRandom()
 
     /** Seznam 2048 slov z res/raw/bip39_words.txt (jedno slovo na radek). */
-    @Suppress("DiscouragedApi")   // soubor se hleda podle jmena, aby appka nespadla na chybejicim seznamu
     fun loadWords(context: Context): List<String> {
-        val id = context.resources.getIdentifier("bip39_words", "raw", context.packageName)
-        if (id == 0) throw IllegalStateException("Chybí soubor res/raw/bip39_words.txt (seznam 2048 slov)")
+        val id = com.example.actimelteambrowser.R.raw.bip39_words   // primo pres R (podle jmena v release buildu nenajde)
         val words = context.resources.openRawResource(id).bufferedReader().use { r ->
             r.readLines().map { it.trim() }.filter { it.isNotEmpty() }
         }
