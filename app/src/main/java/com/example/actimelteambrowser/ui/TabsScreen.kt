@@ -878,10 +878,15 @@ private fun TabTileCard(
             .graphicsLayer { scaleX = stretch; scaleY = stretch }
             .clip(shape)
             .background(PANEL)
-            // barva karty = 40 % pres celou kartu (karty jdou barevne rozeznat)
+            // barva karty = 40 % pres nahled (karty jdou barevne rozeznat); hlavicka jen 12 %, aby byl nazev dobre citelny
             .drawWithContent {
                 drawContent()
-                if (tile.color != 0 && !tile.folder) drawRect(Color(tile.color).copy(alpha = 0.4f))
+                if (tile.color != 0 && !tile.folder) {
+                    val c = Color(tile.color)
+                    val h = HEADER_H.toPx().coerceAtMost(size.height)
+                    drawRect(c.copy(alpha = 0.12f), size = androidx.compose.ui.geometry.Size(size.width, h))
+                    drawRect(c.copy(alpha = 0.4f), topLeft = Offset(0f, h), size = androidx.compose.ui.geometry.Size(size.width, size.height - h))
+                }
             }
             .then(borderMod)
             .clickable(onClick = onClick)
@@ -890,7 +895,7 @@ private fun TabTileCard(
             Modifier
                 .fillMaxWidth()
                 .height(HEADER_H)
-                .background(if (tile.folder) folderColor.copy(alpha = 0.28f) else Color.Transparent)
+                .background(if (tile.folder) folderColor.copy(alpha = 0.15f) else Color.Transparent)   // slabsi barva = citelny nazev
                 .padding(start = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
