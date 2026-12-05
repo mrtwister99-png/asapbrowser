@@ -205,7 +205,9 @@ class MainActivity : AppCompatActivity() {
             sideBarLeft?.visibility = if (imeVisible || !leftBarOpen) View.INVISIBLE else View.VISIBLE
 
             // bottomBar - kdyz je klavesnice, vysun nad ni
+            val imeWasUp = lastImeShift != 0f
             lastImeShift = if (imeVisible) -(ime.bottom - systemBars.bottom).toFloat() else 0f
+            if (imeVisible && !imeWasUp) scrollFocusedFieldIntoView()
             for (v in extraViews.values) v.translationY = lastImeShift
             // lista karet se pri klavesnici schova; az PO zmene lastImeShift (driv se volala pred ni a po zavreni
             // klavesnice zustala lista schovana podle stareho stavu, dokud ji neobnovilo neco jineho)

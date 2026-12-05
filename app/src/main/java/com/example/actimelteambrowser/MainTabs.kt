@@ -813,7 +813,22 @@ internal fun MainActivity.toastTopY(): Int? {
 
 // Web je mezi listami: nahore konci horni lista (+ lista karet), dole zacina spodni (+ lista karet)
 internal fun MainActivity.updateWebPadding() {
-    webContainer.setPadding(0, lastSystemTopPx + 16 + dp(52) + stripTopPx, 0, lastSystemBottom + 16 + dp(48) + stripBottomPx)
+    // pri klavesnici je spodni lista vysunuta nad ni (lastImeShift < 0) -> web konci nad listou, ne pod klavesnici,
+    // jinak by pole dole na strance zustalo schovane a nebylo videt, kam se pise
+    val ime = (-lastImeShift).toInt().coerceAtLeast(0)
+    webContainer.setPadding(0, lastSystemTopPx + 16 + dp(52) + stripTopPx, 0, lastSystemBottom + ime + 16 + dp(48) + stripBottomPx)
+}
+
+// Po otevreni klavesnice posune strankou tak, aby pole, do ktereho se pise, bylo videt (nad spodni listou)
+internal fun MainActivity.scrollFocusedFieldIntoView() {
+    val wv = tabs.active()?.webView ?: return
+    if (!wv.hasFocus()) return   // pise se do adresniho pole, ne do stranky
+    wv.postDelayed({
+        wv.evaluateJavascript(
+            "(function(){var e=document.activeElement;if(!e||e===document.body)return;" +
+            "var r=e.getBoundingClientRect();if(r.top<0||r.bottom>window.innerHeight)" +
+            "e.scrollIntoView({block:'center',inline:'nearest'});})()", null)
+    }, 250)
 }
 
 private fun MainActivity.ensureStrip(top: Boolean): HorizontalScrollView {

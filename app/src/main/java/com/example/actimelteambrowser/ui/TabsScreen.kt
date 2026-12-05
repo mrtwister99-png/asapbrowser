@@ -157,7 +157,12 @@ fun TabsScreen(
     val openFolder = tiles.firstOrNull { it.folder && it.id == openFolderId }
     val openFolderNow by rememberUpdatedState(openFolder)
     val shown = openFolder?.members ?: tiles
-    LaunchedEffect(session) { openFolderId = null }   // prehled se vzdy otevre na hlavni urovni, ne ve slozce
+    LaunchedEffect(session) {
+        openFolderId = null   // prehled se vzdy otevre na hlavni urovni, ne ve slozce
+        // posun na kartu, ze ktere se prehled otevrel (aktivni karta / slozka s ni); radek nad ni zustane videt
+        val idx = tiles.indexOfFirst { it.active }
+        if (idx >= 0) gridState.scrollToItem(((idx / 2) - 1).coerceAtLeast(0) * 2)
+    }
 
     // tazeni panelu slozky dolu = zavrit (jako v Chromu)
     var sheetDrag by remember { mutableFloatStateOf(0f) }
@@ -861,6 +866,8 @@ private fun TabTileCard(
         mergeHit -> Modifier.border(3.dp, YELLOW, shape)
         selected -> Modifier.border(3.dp, accent, shape)
         tile.folder -> Modifier.border(if (tile.active) 3.dp else 2.dp, folderColor, shape)
+        // kazda karta ma obrys ve sve barve (k vyplni stejneho odstinu); aktualni karta silnejsi
+        tile.color != 0 -> Modifier.border(if (tile.active) 3.dp else 2.dp, Color(tile.color), shape)
         tile.active -> Modifier.border(2.dp, accent, shape)
         else -> Modifier
     }
