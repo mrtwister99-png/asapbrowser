@@ -764,6 +764,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // Obnoveni tazenim jako v beznem prohlizeci: stranka sama hlasi, jestli je opravdu nahore (i vnitrni posuvne
+    // prvky, ktere WebView.canScrollVertically nevidi) a jestli se behem tahu neco posunulo
+    class PullGuard {
+        @Volatile var atTop: Boolean? = null     // null = stranka zatim nic nenahlasila (pak plati jen canScrollVertically)
+        @Volatile var lastScrollMs = 0L           // posledni posun stranky / prvku (SystemClock.uptimeMillis)
+        @JavascriptInterface fun down(top: Boolean) { atTop = top }
+        @JavascriptInterface fun scrolled() { lastScrollMs = android.os.SystemClock.uptimeMillis() }
+    }
+    internal val pullGuardJs = "(function(){if(window.__atbPull)return;window.__atbPull=1;" +
+        "function top(t){var d=document.scrollingElement||document.documentElement;if((d&&d.scrollTop>0)||window.scrollY>0)return false;" +
+        "for(var e=t;e&&e.nodeType===1;e=e.parentElement){if(e.scrollTop>0)return false;}return true;}" +
+        "document.addEventListener('touchstart',function(ev){try{AtbPull.down(top(ev.target))}catch(_){}},{capture:true,passive:true});" +
+        "var last=0;document.addEventListener('scroll',function(){var n=Date.now();if(n-last<40)return;last=n;" +
+        "try{AtbPull.scrolled()}catch(_){}},{capture:true,passive:true});})()"
+
     // Pripony pro odhad typu zdroje (hotove konstanty, aby se na kazdy pozadavek nekompilovalo Regex)
     internal val imageExts = arrayOf(".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")
     internal val mediaExts = arrayOf(".mp4", ".webm", ".m3u8", ".mpd", ".ts")
@@ -779,6 +794,8 @@ class MainActivity : AppCompatActivity() {
         wv.settings.domStorageEnabled = true
         wv.addJavascriptInterface(CosmeticBridge(), "AtbCos")   // kosmeticke filtry (viz injectCosmetic)
         wv.addJavascriptInterface(VaultBridge(this, tab), "AtbVault")
+        val pullGuard = PullGuard()
+        wv.addJavascriptInterface(pullGuard, "AtbPull")   // obnoveni tazenim: je stranka opravdu nahore?
         wv.addJavascriptInterface(BlobDownloadBridge(this), "AtbDl")   // stahovani blob: souboru (napr. PDF vytvorene strankou)   // trezor hesel: hlaseni odeslaneho prihlaseni (viz MainVault)
         // bez setLayerType: WebView si vykresluje samo, hardwarova vrstva by drzela GPU pamet na kazdou kartu
         if (tab.incognito) {
@@ -859,6 +876,7 @@ class MainActivity : AppCompatActivity() {
                 injectYoutubeAdBlock(view, url)
                 injectCosmetic(view, url)
                 injectStrict(view, url)
+                view?.evaluateJavascript(pullGuardJs, null)
             }
             // zmena historie (i u webu bez nacteni nove stranky) = sipky zpet / vpred sedi
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
@@ -878,6 +896,7 @@ class MainActivity : AppCompatActivity() {
                 injectCosmetic(view, url)
                 injectStrict(view, url)
                 rejectCookies(view)
+                view?.evaluateJavascript(pullGuardJs, null)
                 vaultOnPageFinished(tab, view, url)   // trezor hesel: zachytavani prihlaseni + vyplneni
                 if (!tab.incognito) recordVisit(view, url)   // anonymni karta se do historie nezapisuje
                 // po chvili se ulozi nahled stranky (pro dlazdice nejnavstevovanejsich webu), jen kdyz je karta porad videt
@@ -966,21 +985,27 @@ class MainActivity : AppCompatActivity() {
         var pullStartY = -1f
         var pullStartX = 0f
         var pullArmed = false   // kruzek je zaplneny (haptika se da jen jednou za tah)
+        // stranka posunuta po zacatku tahu / nahlasila, ze neni nahore = tah patri strance, ne obnoveni
+        fun pullBlocked(ev: MotionEvent) = pullGuard.atTop == false || pullGuard.lastScrollMs >= ev.downTime
         wv.setOnTouchListener { v, ev ->
             if (isTopBarExpanded) toggleTopBar()
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    pullStartY = if (AppSettings.pullRefreshOn.get() && !v.canScrollVertically(-1) && !tab.startPage) ev.y else -1f
+                    pullGuard.atTop = null   // odpoved stranky na tento dotyk prijde hned po nem
+                    // stranka jeste dojizdi (setrvacnost po posunu) = neni to tah na obnoveni
+                    val flinging = ev.downTime - pullGuard.lastScrollMs < 250
+                    pullStartY = if (AppSettings.pullRefreshOn.get() && !v.canScrollVertically(-1) && !tab.startPage && !flinging) ev.y else -1f
                     pullStartX = ev.x
                     pullArmed = false
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (pullStartY >= 0f && (v.canScrollVertically(-1) || ev.pointerCount > 1)) {
+                    if (pullStartY >= 0f && (v.canScrollVertically(-1) || ev.pointerCount > 1 || pullBlocked(ev))) {
                         pullStartY = -1f
                         endPull()
                     } else if (pullStartY >= 0f) {
                         val dy = ev.y - pullStartY
-                        if (dy > dp(12) && abs(ev.x - pullStartX) < dy / 2) {
+                        // kruzek se ukaze az po kusu tahu (drobny pohyb pri posouvani ho nevyvola)
+                        if (dy > dp(24) && abs(ev.x - pullStartX) < dy / 2) {
                             val prog = (dy / dp(AppSettings.pullRefreshDistance.get())).coerceIn(0f, 1f)
                             updatePull(prog)
                             if (prog >= 1f && !pullArmed) {
@@ -993,7 +1018,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 MotionEvent.ACTION_UP -> {
                     val dy = ev.y - pullStartY
-                    if (pullStartY >= 0f && dy > dp(AppSettings.pullRefreshDistance.get()) && abs(ev.x - pullStartX) < dy / 2 && isWebUrl(wv.url.orEmpty())) {
+                    if (pullStartY >= 0f && !pullBlocked(ev) && !v.canScrollVertically(-1) && dy > dp(AppSettings.pullRefreshDistance.get()) && abs(ev.x - pullStartX) < dy / 2 && isWebUrl(wv.url.orEmpty())) {
                         wv.reload()
                         AppToast.show(this@MainActivity, "Načítám znovu")
                         startPullLoading()
