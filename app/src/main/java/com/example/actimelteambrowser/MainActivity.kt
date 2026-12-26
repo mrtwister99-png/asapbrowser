@@ -159,6 +159,50 @@ class MainActivity : AppCompatActivity() {
             val url = r.data?.getStringExtra(SettingsActivity.EXTRA_URL)
             if (r.resultCode == RESULT_OK && url != null && isWebUrl(url)) webView.loadUrl(url)
         }
+
+    // Web chce soubor (<input type="file">): systemovy vyber, vysledek se vrati strance
+    private var fileCallback: ValueCallback<Array<android.net.Uri>>? = null
+    private val fileLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+            val picked = ArrayList<android.net.Uri>()
+            if (r.resultCode == RESULT_OK) {
+                val clip = r.data?.clipData
+                if (clip != null) for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let { picked.add(it) }
+                else r.data?.data?.let { picked.add(it) }
+            }
+            // jen content://, cizi aplikace by jinak mohla podstrcit cestu k souboru prohlizece
+            val safe = picked.filter { it.scheme == "content" }
+            fileCallback?.onReceiveValue(if (safe.isEmpty()) null else safe.toTypedArray())
+            fileCallback = null
+        }
+
+    // Otevre vyber souboru; false = nepovedlo se. Stranka vzdy dostane odpoved, jinak by dalsi vyber neslo otevrit.
+    private fun pickFiles(callback: ValueCallback<Array<android.net.Uri>>, params: WebChromeClient.FileChooserParams?): Boolean {
+        fileCallback?.onReceiveValue(null)
+        fileCallback = callback
+        // accept muze byt typ (image/png) i pripona (.png)
+        val types = params?.acceptTypes.orEmpty().flatMap { it.split(',') }.map { it.trim().lowercase() }.mapNotNull {
+            when {
+                it.startsWith(".") -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(it.drop(1))
+                '/' in it -> it
+                else -> null
+            }
+        }.distinct()
+        val intent = Intent(Intent.ACTION_GET_CONTENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(types.singleOrNull() ?: if (types.isNotEmpty() && types.all { it.startsWith("image/") }) "image/*" else "*/*")
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params?.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE)
+        if (types.size > 1) intent.putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
+        return try {
+            fileLauncher.launch(intent)
+            true
+        } catch (e: android.content.ActivityNotFoundException) {
+            noteError(e)
+            AppToast.show(this, "V telefonu není aplikace pro výběr souboru")
+            fileCallback = null
+            false
+        }
+    }
     internal val homeUrl: String get() = AppSettings.homeUrl.get()   // domovska stranka z nastaveni
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -934,6 +978,10 @@ class MainActivity : AppCompatActivity() {
                     if (!h.isNullOrBlank()) saveSiteIcon(h, icon)
                 }
             }
+            // web chce vybrat soubor (nahrani fotky)
+            override fun onShowFileChooser(
+                view: WebView?, callback: ValueCallback<Array<android.net.Uri>>?, params: FileChooserParams?
+            ): Boolean = callback != null && pickFiles(callback, params)
             // web chce kameru / mikrofon: rozhodne ulozena volba pro web, jinak se zeptame
             override fun onPermissionRequest(request: PermissionRequest?) {
                 if (request == null) return
