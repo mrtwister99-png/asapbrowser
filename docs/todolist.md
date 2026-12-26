@@ -29,7 +29,7 @@ Co zbývá udělat. Hotové věci se přesouvají do [zapisovnik.md](zapisovnik.
 - [x] Rozdělit `SettingsScreens.kt` na 9 souborů (hotovo)
 - [x] Rozdělit `MainActivity.kt` (5 014 → ~970 řádků) – hotovo
 - [x] Logika složek karet do `TabManager.kt` (hotovo; `ViewModel` ne: únik paměti přes `WebView`)
-- [ ] Jednotkové testy `TabManager` do `app/src/test` (logika je čistá, test je připravený)
+- [x] Jednotkové testy `TabManager` do `app/src/test` (přesun do složek a pořadí skupin)
 - [ ] Ověřit release APK (R8 pravidla, AdBlock přes Rust)
 - [ ] Verze pro Google Play (odlehčená příchuť) – změnit `applicationId` (`com.example.*` Play nepřijme)
 

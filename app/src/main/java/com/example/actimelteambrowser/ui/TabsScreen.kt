@@ -117,7 +117,7 @@ private fun kartyText(n: Int): String = when (n) {
  * Přehled otevřených karet jako dlaždice.
  *  - klepnutí = otevřít kartu (složku), držení za TĚLO = označování více karet,
  *  - držení za HLAVIČKU + tah: na hlavičku jiné karty = vytvoří složku (nebo přidá do složky),
- *    na tělo karty = přesune kartu na její místo.
+ *    na tělo karty = přesune kartu na její místo. Složka puštěná na hlavičku složky se s ní (po dotazu) sloučí.
  */
 @Composable
 fun TabsScreen(
@@ -142,7 +142,9 @@ fun TabsScreen(
     onGroupsMode: () -> Unit = {},
     onNewGroup: () -> Unit = {},
     onTabColor: (Long, Int) -> Unit = { _, _ -> },   // (karta, nova barva)
-    onDeleteDragged: ((Long) -> Unit)? = null     // karta pusteno na "Smazat kartu": smaze hned (toast s Vratit zpet)
+    onDeleteDragged: ((Long) -> Unit)? = null,    // karta pusteno na "Smazat kartu": smaze hned (toast s Vratit zpet)
+    onMoveToFolder: (List<Long>, Long?) -> Unit = { _, _ -> },   // (vybrane karty/slozky, cilova slozka; null = nova)
+    onReorderDone: () -> Unit = {}                // po pusteni karty: ulozit poradi
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -176,6 +178,8 @@ fun TabsScreen(
     var selectMode by remember { mutableStateOf(false) }
     var confirmIds by remember { mutableStateOf<List<Long>?>(null) }
     var deleteGroupId by remember { mutableStateOf<Long?>(null) }   // skupina pretazena na "Smazat skupinu karet" (ceka na potvrzeni)
+    var moveIds by remember { mutableStateOf<List<Long>?>(null) }   // vyber pro "Presunout do slozky"
+    var mergeFolders by remember { mutableStateOf<Pair<Long, Long>?>(null) }   // (pretazena slozka, cilova): ceka na potvrzeni
     var gridW by remember { mutableFloatStateOf(0f) }               // sirka mrizky (pravy dolni roh = Smazat kartu)
     var gridH by remember { mutableFloatStateOf(0f) }               // vyska mrizky: prst pod ni = nad dolnim tlacitkem
     fun endSelect() { selected.clear(); selectMode = false }
@@ -268,6 +272,7 @@ fun TabsScreen(
     val onMoveNow by rememberUpdatedState(onMove)
     val onMoveInFolderNow by rememberUpdatedState(onMoveInFolder)
     val onMergeNow by rememberUpdatedState(onMerge)
+    val onReorderDoneNow by rememberUpdatedState(onReorderDone)
 
     fun hit(p: Offset) = gridState.layoutInfo.visibleItemsInfo.firstOrNull {
         p.x >= it.offset.x && p.x < it.offset.x + it.size.width &&
@@ -447,6 +452,7 @@ fun TabsScreen(
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 state = gridState,
+                userScrollEnabled = draggingId == null,   // jinak by rychly tah dolu prevzalo posouvani a pretazeni by se zrusilo
                 modifier = Modifier
                     .fillMaxSize()
                     .onSizeChanged { gridH = it.height.toFloat(); gridW = it.width.toFloat() }
@@ -488,8 +494,8 @@ fun TabsScreen(
                                         mergeTarget = null
                                     } else {
                                         val overHeader = finger.y < under.offset.y + headerPx
-                                        // na hlavicku jine karty (slozky) jde pustit jen obycejnou kartu v hlavnim prehledu
-                                        val canMerge = openFolderNow == null && id >= 0
+                                        // slouceni jen v hlavnim prehledu: karta na kartu i slozku, slozka jen na slozku
+                                        val canMerge = openFolderNow == null && (id >= 0 || underKey < 0)
                                         if (overHeader && canMerge) {
                                             mergeTarget = underKey
                                             lastTarget = null
@@ -515,17 +521,20 @@ fun TabsScreen(
                                 if (id != null && toDeleteCard) (onDeleteDragged ?: onClose).invoke(id)
                                 else if (id != null && toDelete) deleteGroupId = id
                                 else if (id != null && outOfFolder) requestExtractNow(listOf(id))
+                                else if (id != null && id < 0 && mt != null) mergeFolders = id to mt
                                 else if (id != null && mt != null) {
                                     if (mt >= 0) awaitNewFolder = true   // vznikne nova slozka
                                     onMergeNow(id, mt)
                                     AppToast.show(ctx, if (mt >= 0) "Složka vytvořena" else "Karta přidána do složky")
                                 }
+                                if (id != null) onReorderDoneNow()
                                 scope.launch {
                                     delay(250.milliseconds)
                                     justDragged = false
                                 }
                             },
                             onDragCancel = {
+                                if (draggingId != null) onReorderDoneNow()
                                 draggingId = null
                                 mergeTarget = null
                                 scope.launch {
@@ -606,24 +615,42 @@ fun TabsScreen(
             }   // konec Boxu s mrizkou
 
             if (selectMode) {
-                // oznacovani: tlacitko se zmeni na cervene "Zavrit" s kosem
+                // oznacovani: vlevo presun do slozky, vpravo cervene "Zavrit" s kosem
+                val any = selected.isNotEmpty()
                 Row(
-                    Modifier
-                        .padding(16.dp)
-                        .fillMaxWidth()
-                        .height(54.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(if (selected.isEmpty()) ROW else RED)
-                        .clickable(enabled = selected.isNotEmpty()) { confirmIds = selected.toList() },
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+                    Modifier.padding(16.dp).fillMaxWidth().height(54.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Image(painterResource(R.drawable.ic_close_all_tabs), contentDescription = null, modifier = Modifier.size(24.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        if (selected.isEmpty()) "Označ karty" else "Zavřít (${selected.size})",
-                        color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold
-                    )
+                    Box(
+                        Modifier
+                            .weight(1f).fillMaxHeight()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (any) YELLOW else ROW)
+                            // poradi vyberu = poradi na obrazovce
+                            .clickable(enabled = any) { moveIds = shown.map { it.id }.filter { it in selected } },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            if (any) "Do složky (${selected.size})" else "Do složky",
+                            color = if (any) Color(0xFF1A1A1A) else MUTED, fontSize = 14.sp, fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Row(
+                        Modifier
+                            .weight(1f).fillMaxHeight()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (any) RED else ROW)
+                            .clickable(enabled = any) { confirmIds = selected.toList() },
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Image(painterResource(R.drawable.ic_close_all_tabs), contentDescription = null, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (any) "Zavřít (${selected.size})" else "Zavřít",
+                            color = if (any) Color.White else MUTED, fontSize = 14.sp, fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             } else if (draggingId.let { it != null && it < 0 } && openFolder == null) {
                 // taha se skupina karet: tlacitko "Nova karta" se zmeni na cervene "Smazat skupinu karet" (pusteni na nej = dotaz)
@@ -833,6 +860,60 @@ fun TabsScreen(
         )
     }
 
+    // presun oznacenych do slozky: nova, nebo existujici (bez oznacenych a te otevrene)
+    val moving = moveIds
+    if (moving != null) {
+        val targets = tiles.filter { it.folder && it.id !in moving && it.id != openFolderId }
+        Dialog(onDismissRequest = { moveIds = null }) {
+            Column(Modifier.clip(RoundedCornerShape(24.dp)).background(PANEL).padding(22.dp)) {
+                Text("Přesunout do složky", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    MoveRow("+ Nová složka", null) {
+                        // po vytvoreni se nabidne zadani nazvu (jen prazdne slozky zadnou novou nevytvori)
+                        awaitNewFolder = moving.any { id -> id >= 0 || tiles.any { it.id == id && it.members.isNotEmpty() } }
+                        onMoveToFolder(moving, null)
+                        moveIds = null
+                        endSelect()
+                    }
+                    for (f in targets) {
+                        MoveRow(folderTitle(f), Color(f.folderColor)) {
+                            onMoveToFolder(moving, f.id)
+                            moveIds = null
+                            endSelect()
+                        }
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Text(
+                        "Zrušit", color = Color(0xFFCCCCCC), fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(ROW)
+                            .clickable { moveIds = null }
+                            .padding(horizontal = 18.dp, vertical = 10.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    // potvrzeni slouceni dvou slozek (slozka pretazena na hlavicku slozky)
+    val merge = mergeFolders
+    if (merge != null) {
+        val from = tiles.firstOrNull { it.id == merge.first }
+        val to = tiles.firstOrNull { it.id == merge.second }
+        ConfirmDialog(
+            title = "Sloučit složky",
+            text = "Přesunout ${kartyText(from?.members?.size ?: 0)} ze složky ${from?.folderName?.ifBlank { "Složka" } ?: "Složka"} " +
+                "do složky ${to?.folderName?.ifBlank { "Složka" } ?: "Složka"}? " +
+                "Složka ${from?.folderName?.ifBlank { "Složka" } ?: "Složka"} zanikne.",
+            onNo = { mergeFolders = null },
+            onYes = { onMoveToFolder(listOf(merge.first), merge.second); mergeFolders = null }
+        )
+    }
+
     val ids = confirmIds
     if (ids != null) {
         val count = ids.sumOf { id -> if (id < 0) (tiles.firstOrNull { it.id == id }?.members?.size ?: 0) else 1 }
@@ -843,6 +924,27 @@ fun TabsScreen(
             onNo = { confirmIds = null },
             onYes = { onCloseMany(ids); confirmIds = null; endSelect() }
         )
+    }
+}
+
+/** Radek dialogu "Presunout do slozky": tecka v barve slozky (nova slozka ji nema) a nazev. */
+@Composable
+private fun MoveRow(text: String, dot: Color?, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .padding(top = 8.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(ROW)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (dot != null) {
+            Box(Modifier.size(14.dp).clip(CircleShape).background(dot))
+            Spacer(Modifier.width(10.dp))
+        }
+        Text(text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -878,13 +980,12 @@ private fun TabTileCard(
             .graphicsLayer { scaleX = stretch; scaleY = stretch }
             .clip(shape)
             .background(PANEL)
-            // barva karty = 40 % pres nahled (karty jdou barevne rozeznat); hlavicka jen 12 %, aby byl nazev dobre citelny
+            // barva karty = 40 % pres nahled (karty jdou barevne rozeznat); hlavicka bez barvy, aby byl nazev dobre citelny
             .drawWithContent {
                 drawContent()
                 if (tile.color != 0 && !tile.folder) {
                     val c = Color(tile.color)
                     val h = HEADER_H.toPx().coerceAtMost(size.height)
-                    drawRect(c.copy(alpha = 0.12f), size = androidx.compose.ui.geometry.Size(size.width, h))
                     drawRect(c.copy(alpha = 0.4f), topLeft = Offset(0f, h), size = androidx.compose.ui.geometry.Size(size.width, size.height - h))
                 }
             }
@@ -895,7 +996,6 @@ private fun TabTileCard(
             Modifier
                 .fillMaxWidth()
                 .height(HEADER_H)
-                .background(if (tile.folder) folderColor.copy(alpha = 0.15f) else Color.Transparent)   // slabsi barva = citelny nazev
                 .padding(start = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

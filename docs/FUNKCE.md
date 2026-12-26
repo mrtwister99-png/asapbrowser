@@ -3,11 +3,12 @@
 ## Prohlížení
 - Rychlé WebView s JavaScriptem a DOM storage, hardwarová akcelerace.
 - Adresní pole nahoře (zobrazuje doménu) a vyhledávací pole dole (adresa nebo hledání), **našeptávač** z historie a záložek.
-- **Karty**: přehled s náhledy, přesouvání tažením, zavřít vše, vrácení poslední zavřené, duplikace, přepínání předchozí/další, obnovení karet po spuštění (líné načítání).
+- **Karty**: přehled s náhledy, přesouvání tažením, zavřít vše, vrácení poslední zavřené, duplikace, přepínání předchozí/další, obnovení karet po spuštění (líné načítání). Označené karty i složky jdou přesunout do nové nebo existující složky; složky se dají přeřazovat a sloučit tažením za hlavičku na hlavičku.
 - **Nová karta** = úvodní stránka: Normální surfování / Anonymní + mřížka nejnavštěvovanějších webů.
 - **Anonymní karty**: vlastní profil WebView (oddělené cookies a úložiště od normálních karet, po zavření poslední anonymní karty se smaže), bez historie, bez cache a automatického vyplňování, zákaz screenshotů a náhledu v seznamu aplikací, neukládají se po zavření appky, fialová adresa. Na starším WebView bez podpory profilů se cookies sdílejí.
 - Verze pro počítač (zap/vyp pro každou kartu), přiblížení/oddálení, nahoru/dolů na stránce, obnovit, zpět/vpřed.
 - **Najít na stránce** (text).
+- **Odkazy pro jiné aplikace** (intent:, tel:, mailto: apod.): po klepnutí otevřou příslušnou aplikaci; z anonymní karty až po potvrzení.
 - Celoobrazovkové video.
 - Pád rendereru stránky se řeší automaticky (karta se načte znovu), karty na pozadí se pozastavují.
 

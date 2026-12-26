@@ -107,11 +107,44 @@ internal fun MainActivity.pruneGroups() {
 // Presune kartu / slozku na misto jine (pretahovani v prehledu); slozka se presouva i se vsemi kartami
 internal fun MainActivity.moveTab(fromId: Long, toId: Long) {
     val modeTabs = tabs.list.filter { it.incognito == overviewIncognito }
-    val flat = tabManager.reorderedFlat(modeTabs, { it.id }, fromId, toId) ?: return
-    val positions = tabs.list.indices.filter { tabs.list[it].incognito == overviewIncognito }
+    if (overviewGroups) {
+        // Skupiny: poradi urcuje seznam skupin (jsou tam i prazdne), karty se srovnaji podle nej
+        if (!tabManager.moveGroup(fromId, toId)) return
+        setModeOrder(overviewIncognito, tabManager.flatInGroupOrder(modeTabs) { it.id })
+    } else {
+        setModeOrder(overviewIncognito, tabManager.reorderedFlat(modeTabs, { it.id }, fromId, toId) ?: return)
+    }
+    refreshTiles()
+}
+
+// Zapise nove poradi karet jednoho rezimu; karty druheho rezimu zustanou na svych mistech
+private fun MainActivity.setModeOrder(incognito: Boolean, flat: List<BrowserTab>) {
+    val positions = tabs.list.indices.filter { tabs.list[it].incognito == incognito }
     if (positions.size != flat.size) return
     for ((k, p) in positions.withIndex()) tabs.list[p] = flat[k]
+}
+
+// Presune vybrane karty a slozky do slozky; targetId = null znamena novou slozku
+internal fun MainActivity.moveToFolder(ids: List<Long>, targetId: Long?) {
+    val incog = overviewIncognito && !overviewGroups
+    val modeTabs = tabs.list.filter { it.incognito == incog }
+    val block = tabManager.selectedTabs(ids, targetId)
+    val anchor: List<Long>
+    if (targetId == null) {
+        val g = tabManager.moveToNewGroup(ids, incog) ?: return
+        g.color = TabColors.random()
+        anchor = emptyList()
+    } else {
+        val target = tabManager.groupByTile(targetId) ?: return
+        anchor = target.members.filter { it !in block }
+        if (!tabManager.moveToGroup(ids, targetId)) return
+    }
+    setModeOrder(incog, tabManager.placedTogether(modeTabs, { it.id }, block, anchor))
+    pruneGroups()
     refreshTiles()
+    updateTabStrips()
+    saveTabs()
+    AppToast.show(this, "Přesunuto do složky")
 }
 
 // Poradi karet uvnitr otevrene slozky
@@ -128,6 +161,8 @@ internal fun MainActivity.mergeTabs(dragId: Long, targetId: Long) {
     val lastIdx = tabs.list.indices.filter { tabs.list[it].id in members && tabs.list[it].id != dragId }.maxOrNull() ?: (tabs.list.size - 1)
     tabs.list.add(lastIdx + 1, dragTab)
     refreshTiles()
+    updateTabStrips()
+    saveTabs()
 }
 
 // Vyjme karty ze slozky (zustanou otevrene jako samostatne)
@@ -248,6 +283,7 @@ internal fun MainActivity.saveTabs() {
     // slozky: seznamy poradi karet v ulozenem seznamu
     val garr = JSONArray()
     for (g in groups) {
+        if (g.incognito) continue   // anonymni slozky se neukladaji (ani prazdne)
         val idxs = g.members.mapNotNull { savedIdx[it] }
         if (idxs.size >= 2 || g.keep) garr.put(JSONObject().put("m", JSONArray(idxs)).put("c", g.color).put("n", g.name).put("k", g.keep))
     }
@@ -549,6 +585,8 @@ internal fun MainActivity.setupTabsOverlay() {
             onMove = { fromId, toId -> moveTab(fromId, toId) },
             onMoveInFolder = { folderId, fromId, toId -> moveInGroup(folderId, fromId, toId) },
             onMerge = { dragId, targetId -> mergeTabs(dragId, targetId) },
+            onMoveToFolder = { ids, targetId -> moveToFolder(ids, targetId) },
+            onReorderDone = { updateTabStrips(); saveTabs() },
             onCloseMany = { ids -> closeTabs(ids) },
             onExtract = { ids -> extractTabs(ids) },
             onFolderColor = { tileId, color ->
@@ -601,14 +639,20 @@ internal fun MainActivity.hideTabs() {
 internal fun MainActivity.refreshTiles() {
     fun tileOf(t: BrowserTab) = TabTile(t.id, t.title, t.url, t.preview, t.id == tabs.activeId, t.incognito, color = t.color)
     val inc = overviewIncognito && !overviewGroups   // Skupiny = skupiny beznych karet
-    val tiles = buildItems(inc).mapNotNull { (g, ms) ->
-        if (g == null) { if (overviewGroups) null else tileOf(ms[0]) }
-        else TabTile(-g.id, "", "", null, ms.any { it.id == tabs.activeId }, inc, true, ms.map { tileOf(it) }, g.color, g.name, keep = g.keep)
+    if (!inc) tabManager.syncGroupOrder(tabs.list.filter { !it.incognito }) { it.id }
+    fun folderOf(g: TabGroup, ms: List<BrowserTab>) =
+        TabTile(-g.id, "", "", null, ms.any { it.id == tabs.activeId }, inc, true, ms.map { tileOf(it) }, g.color, g.name, keep = g.keep)
+    val items = buildItems(inc)
+    // prazdne (rucne zalozene) skupiny nemaji zadnou kartu, podle ktere by se zaradily
+    val empty = if (inc) emptyList() else groups.filter { it.keep && !it.incognito && it.members.isEmpty() }
+    tabTiles.value = if (overviewGroups) {
+        // Skupiny: poradi podle seznamu skupin, takze jdou preradit i prazdne
+        val filled = items.mapNotNull { (g, ms) -> g?.let { it to ms } }.toMap()
+        groups.mapNotNull { g -> filled[g]?.let { folderOf(g, it) } ?: if (g in empty) folderOf(g, emptyList()) else null }
+    } else {
+        // v beznych kartach jsou prazdne skupiny na konci
+        items.map { (g, ms) -> if (g == null) tileOf(ms[0]) else folderOf(g, ms) } + empty.map { folderOf(it, emptyList()) }
     }
-    // prazdne (rucne zalozene) skupiny nemaji zadnou kartu, podle ktere by se zaradily: jsou na konci beznych karet
-    val empty = if (inc) emptyList() else groups.filter { it.keep && it.members.isEmpty() }
-        .map { g -> TabTile(-g.id, "", "", null, false, false, true, emptyList(), g.color, g.name, keep = true) }
-    tabTiles.value = tiles + empty
 }
 
 // Ulozi nahled (screenshot) karty, hotovo() se zavola vzdy (i kdyz se nahled nepovede)

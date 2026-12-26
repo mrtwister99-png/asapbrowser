@@ -15,6 +15,13 @@ Deník projektu: po **každé session** sem přibude jeden zápis (nejnovější
 
 ---
 
+## 2026-12-26 – přesun do složek a odkazy pro jiné aplikace
+
+**Hotovo:** Výběr karet má „Do složky“ (nová nebo existující složka); složky jdou přesouvat, přeřazovat a sloučit; hlavička karet a složek v přehledu bez barvy. Odkazy pro jiné aplikace (intent/tel/mailto) se otevírají v příslušné aplikaci.
+**Neověřeno / pozor:** vyzkoušet na telefonu (jen testy a sestavení).
+
+---
+
 ## 2026-10-31 – session 17: oprava sestavení po refaktoru
 
 - Kompilace v Android Studiu ukázala chyby, které kontrola bez Android SDK nemohla odhalit: zděděné konstanty z `Context` (`CLIPBOARD_SERVICE`, `INPUT_METHOD_SERVICE`, `DOWNLOAD_SERVICE`) se v rozšířeních mimo třídu musí psát plným jménem (`android.content.Context.…`). Opraveno v `MainFunctions.kt`, `MainInput.kt`, `MainLongPress.kt`, `MainSiteInfo.kt`, `MainStartPage.kt`.

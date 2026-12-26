@@ -841,6 +841,7 @@ class MainActivity : AppCompatActivity() {
             // Drive se to zjistilo az v onPageStarted, stranka se zastavila a nacitala podruhe.
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val r = request ?: return false
+                if (view != null && openAppLink(view, r, tab.incognito)) return true   // odkaz pro jinou aplikaci
                 if (view == null || !r.isForMainFrame || r.method != "GET" || tab.incognito) return false
                 val url = r.url.toString()
                 if (!isWebUrl(url)) return false
